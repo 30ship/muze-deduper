@@ -1,20 +1,41 @@
-//! Muze Playlist Maker — desktop GUI.
+//! Muze Deduper — desktop GUI.
 //!
-//! Pick a source folder (the real music library, e.g. `D:\Muze`) and a
-//! playlist folder (a folder of copied songs), and this app creates a tiny
-//! `.m3u8` playlist pointing at the real files. No song is ever copied,
-//! moved, or deleted. All matching logic lives in the library crate
-//! (`src/lib.rs`) so it can be unit-tested without a window.
+//! Two modes:
+//! - **Find duplicates**: scan one folder for media (audio, video, images),
+//!   prove exact-content duplicates by hashing, and replace copies with
+//!   hard links, soft links, playlist entries, or the Recycle Bin — with a
+//!   log written first and the oldest copy kept as the original by default.
+//! - **Playlist Maker**: pick a source folder (the real music library, e.g.
+//!   `D:\Muze`) and a playlist folder (a folder of copied songs), and create
+//!   a tiny `.m3u8` playlist pointing at the real files, with an optional
+//!   custom-icon shortcut beside it.
+//!
+//! All logic lives in the library crate (`src/lib.rs`) so it can be
+//! unit-tested without a window. Fresh start every launch: empty fields,
+//! no remembered state, no automatic scan.
 
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 use std::path::{Path, PathBuf};
+use std::sync::mpsc;
 
 use eframe::egui;
-use muze_playlist_maker::{
-    build_rows, create_playlist_shortcut, generate_m3u, playlist_file_name, write_playlist,
-    MatchStatus, PlaylistRow,
+use muze_deduper::{
+    apply_duplicates, build_rows, create_playlist_shortcut, find_duplicates, format_modified,
+    generate_m3u, human_size, playlist_file_name, recycle_path, write_playlist, ApplyItem,
+    DupAction, DupGroup, MatchStatus, MediaKind, PlaylistRow,
 };
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    FindDuplicates,
+    PlaylistMaker,
+}
+
+enum ScanMsg {
+    Progress(String),
+    Done(Result<Vec<DupGroup>, String>),
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum SortMode {
@@ -31,6 +52,17 @@ enum RowAction {
 }
 
 struct App {
+    mode: Mode,
+    // Duplicate finder state.
+    dedupe_root: String,
+    dedupe_scanned_root: PathBuf,
+    dedupe_groups: Vec<DupGroup>,
+    dedupe_scanning: bool,
+    dedupe_progress: String,
+    dedupe_receiver: Option<mpsc::Receiver<ScanMsg>>,
+    dedupe_status: Option<(String, bool)>,
+    dedupe_confirm_apply: bool,
+    // Playlist maker state.
     source_path: String,
     playlist_path: String,
     playlist_name: String,
@@ -57,6 +89,15 @@ impl App {
         // Fresh start every launch: empty folders, no remembered state,
         // no automatic scan. The user picks both folders each time.
         Self {
+            mode: Mode::FindDuplicates,
+            dedupe_root: String::new(),
+            dedupe_scanned_root: PathBuf::new(),
+            dedupe_groups: Vec::new(),
+            dedupe_scanning: false,
+            dedupe_progress: String::new(),
+            dedupe_receiver: None,
+            dedupe_status: None,
+            dedupe_confirm_apply: false,
             source_path: String::new(),
             playlist_path: String::new(),
             playlist_name: String::new(),
@@ -362,9 +403,422 @@ impl App {
         });
     }
 
+    fn dedupe_set_status(&mut self, message: String, is_error: bool) {
+        self.dedupe_status = Some((message, is_error));
+    }
+
+    fn start_dedupe_scan(&mut self, ctx: &egui::Context) {
+        let root = PathBuf::from(self.dedupe_root.trim());
+        if !root.is_dir() {
+            self.dedupe_set_status(
+                format!(
+                    "Folder not found: {}\nChoose the folder to scan, for example D:\\Muze.",
+                    root.display()
+                ),
+                true,
+            );
+            return;
+        }
+        self.dedupe_scanned_root = root.clone();
+        self.dedupe_groups.clear();
+        self.dedupe_confirm_apply = false;
+        self.dedupe_status = None;
+        self.dedupe_scanning = true;
+        self.dedupe_progress = "Starting scan…".to_string();
+        let (sender, receiver) = mpsc::channel::<ScanMsg>();
+        self.dedupe_receiver = Some(receiver);
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let progress_sender = sender.clone();
+            let progress_ctx = ctx.clone();
+            let result = find_duplicates(&root, &move |message| {
+                let _ = progress_sender.send(ScanMsg::Progress(message));
+                progress_ctx.request_repaint();
+            })
+            .map_err(|err| err.to_string());
+            let _ = sender.send(ScanMsg::Done(result));
+            ctx.request_repaint();
+        });
+    }
+
+    fn poll_dedupe_scan(&mut self) {
+        let Some(receiver) = &self.dedupe_receiver else {
+            return;
+        };
+        loop {
+            match receiver.try_recv() {
+                Ok(ScanMsg::Progress(message)) => {
+                    self.dedupe_progress = message;
+                }
+                Ok(ScanMsg::Done(result)) => {
+                    self.dedupe_scanning = false;
+                    self.dedupe_receiver = None;
+                    match result {
+                        Ok(groups) => {
+                            let wasted: u64 = groups.iter().map(|g| g.wasted_space()).sum();
+                            if groups.is_empty() {
+                                self.dedupe_set_status(
+                                    "No exact duplicates found. Every media file in that folder is unique."
+                                        .to_string(),
+                                    false,
+                                );
+                            } else {
+                                self.dedupe_set_status(
+                                    format!(
+                                        "Found {} duplicate group(s), {} wasted on copies. Nothing has been changed yet — review, then apply.",
+                                        groups.len(),
+                                        human_size(wasted)
+                                    ),
+                                    false,
+                                );
+                            }
+                            self.dedupe_groups = groups;
+                        }
+                        Err(err) => {
+                            self.dedupe_set_status(
+                                format!("Could not scan that folder: {err}"),
+                                true,
+                            );
+                        }
+                    }
+                    break;
+                }
+                Err(mpsc::TryRecvError::Empty) => break,
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.dedupe_scanning = false;
+                    self.dedupe_receiver = None;
+                    break;
+                }
+            }
+        }
+    }
+
+    fn dedupe_selected_totals(&self) -> (usize, u64) {
+        let mut count = 0;
+        let mut space = 0u64;
+        for group in &self.dedupe_groups {
+            count += group.selected_count();
+            space += group.size * group.selected_count() as u64;
+        }
+        (count, space)
+    }
+
+    fn apply_dedupe(&mut self) {
+        let mut items: Vec<ApplyItem> = Vec::new();
+        for group in &self.dedupe_groups {
+            let original = group.copies[group.original].path.clone();
+            for (i, copy) in group.copies.iter().enumerate() {
+                if i != group.original && group.selected[i] && !group.already_linked[i] {
+                    items.push(ApplyItem {
+                        original: original.clone(),
+                        copy: copy.path.clone(),
+                        action: group.action,
+                        size: group.size,
+                        kind: copy.kind,
+                    });
+                }
+            }
+        }
+        if items.is_empty() {
+            self.dedupe_confirm_apply = false;
+            return;
+        }
+        match apply_duplicates(&self.dedupe_scanned_root, &items, &recycle_path) {
+            Ok(report) => {
+                self.dedupe_confirm_apply = false;
+                // Remove applied copies from the groups, keeping originals.
+                let applied: std::collections::HashSet<PathBuf> =
+                    report.applied_copies.iter().cloned().collect();
+                let mut kept_groups = Vec::new();
+                for mut group in std::mem::take(&mut self.dedupe_groups) {
+                    let original_path = group.copies[group.original].path.clone();
+                    let mut copies = Vec::new();
+                    for copy in group.copies.into_iter() {
+                        if !applied.contains(&copy.path) {
+                            copies.push(copy);
+                        }
+                    }
+                    if copies.len() < 2 {
+                        continue;
+                    }
+                    group.original = copies
+                        .iter()
+                        .position(|c| c.path == original_path)
+                        .unwrap_or(0);
+                    group.selected = vec![false; copies.len()];
+                    group.already_linked = vec![false; copies.len()];
+                    group.copies = copies;
+                    group.refresh_after_original_change();
+                    kept_groups.push(group);
+                }
+                self.dedupe_groups = kept_groups;
+                let mut message = format!(
+                    "Done: {} cop{} handled, {} saved. Log: {}",
+                    report.done,
+                    if report.done == 1 { "y" } else { "ies" },
+                    human_size(report.space_saved),
+                    report.log_path.display()
+                );
+                message.push_str(
+                    "\nRemoved copies are in the Recycle Bin until you empty it, so this can still be undone.",
+                );
+                if !report.failed.is_empty() {
+                    message.push_str(&format!(
+                        "\n{} failed:\n{}",
+                        report.failed.len(),
+                        report.failed.join("\n")
+                    ));
+                }
+                self.dedupe_set_status(message, !report.failed.is_empty());
+            }
+            Err(err) => {
+                self.dedupe_confirm_apply = false;
+                self.dedupe_set_status(
+                    format!("Could not start applying (nothing was changed): {err}"),
+                    true,
+                );
+            }
+        }
+    }
+
+    fn dedupe_content(&mut self, ui: &mut egui::Ui) {
+        ui.label(
+            "Scan a folder for exact duplicate media — audio, video, and images. Duplicates are proven by content hashing, the oldest copy is kept as the original, and nothing changes until you review and apply.",
+        );
+        ui.add_space(8.0);
+        ui.group(|ui| {
+            ui.label(egui::RichText::new("Folder to scan").strong());
+            ui.horizontal(|ui| {
+                ui.label(egui::RichText::new("Folder:").strong());
+                let response = ui.add(
+                    egui::TextEdit::singleline(&mut self.dedupe_root)
+                        .desired_width(520.0)
+                        .hint_text(r"D:\Muze"),
+                );
+                if response.changed() {
+                    self.dedupe_confirm_apply = false;
+                }
+                if ui.button("Browse…").clicked() {
+                    let mut dialog =
+                        rfd::FileDialog::new().set_title("Choose folder to scan for duplicates");
+                    if Path::new(self.dedupe_root.trim()).is_dir() {
+                        dialog = dialog.set_directory(self.dedupe_root.trim());
+                    }
+                    if let Some(folder) = dialog.pick_folder() {
+                        self.dedupe_root = folder.to_string_lossy().into_owned();
+                        self.dedupe_confirm_apply = false;
+                    }
+                }
+                if ui
+                    .add_enabled(
+                        !self.dedupe_scanning,
+                        egui::Button::new("Scan for duplicates"),
+                    )
+                    .clicked()
+                {
+                    let ctx = ui.ctx().clone();
+                    self.start_dedupe_scan(&ctx);
+                }
+            });
+            if self.dedupe_scanning {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label(&self.dedupe_progress);
+                });
+            }
+        });
+        ui.add_space(8.0);
+
+        if !self.dedupe_groups.is_empty() {
+            let (selected_count, selected_space) = self.dedupe_selected_totals();
+            ui.horizontal_wrapped(|ui| {
+                ui.label(
+                    egui::RichText::new(format!(
+                        "{} duplicate group(s) · {} cop{} selected · {} to save",
+                        self.dedupe_groups.len(),
+                        selected_count,
+                        if selected_count == 1 { "y" } else { "ies" },
+                        human_size(selected_space)
+                    ))
+                    .color(egui::Color32::from_rgb(90, 200, 120))
+                    .strong(),
+                );
+                if ui.button("Select all").clicked() {
+                    for group in &mut self.dedupe_groups {
+                        for i in 0..group.copies.len() {
+                            group.selected[i] = i != group.original && !group.already_linked[i];
+                        }
+                    }
+                    self.dedupe_confirm_apply = false;
+                }
+                if ui.button("Select none").clicked() {
+                    for group in &mut self.dedupe_groups {
+                        for selected in &mut group.selected {
+                            *selected = false;
+                        }
+                    }
+                    self.dedupe_confirm_apply = false;
+                }
+            });
+            ui.add_space(4.0);
+
+            egui::ScrollArea::vertical()
+                .id_salt("dedupe_groups")
+                .max_height(420.0)
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    for (group_index, group) in self.dedupe_groups.iter_mut().enumerate() {
+                        ui.group(|ui| {
+                            ui.horizontal_wrapped(|ui| {
+                                ui.label(
+                                    egui::RichText::new(format!(
+                                        "{} copies · {} each · {} wasted",
+                                        group.copies.len(),
+                                        human_size(group.size),
+                                        human_size(group.wasted_space())
+                                    ))
+                                    .strong(),
+                                );
+                                ui.label("Action:");
+                                egui::ComboBox::from_id_salt(("dup_action", group_index))
+                                    .selected_text(group.action.label())
+                                    .show_ui(ui, |ui| {
+                                        for action in DupAction::ALL {
+                                            ui.selectable_value(
+                                                &mut group.action,
+                                                action,
+                                                action.label(),
+                                            );
+                                        }
+                                    });
+                                if group.action == DupAction::SoftLink {
+                                    ui.label(
+                                        egui::RichText::new(
+                                            "Soft links on Windows may need Developer Mode or admin rights, and break if the original moves.",
+                                        )
+                                        .color(egui::Color32::from_rgb(240, 190, 80)),
+                                    );
+                                }
+                                if group.action == DupAction::Playlist
+                                    && group.copies[0].kind == MediaKind::Image
+                                {
+                                    ui.label(
+                                        egui::RichText::new(
+                                            "Playlists do not work for images — those copies will be reported as failed; use Hard link instead.",
+                                        )
+                                        .color(egui::Color32::from_rgb(240, 110, 120)),
+                                    );
+                                }
+                            });
+                            let previous_original = group.original;
+                            for i in 0..group.copies.len() {
+                                let rel_path = group.copies[i].rel_path.clone();
+                                let kind_label = group.copies[i].kind.label();
+                                let modified = group.copies[i].modified;
+                                let is_original = i == group.original;
+                                let already_linked = group.already_linked[i];
+                                ui.horizontal(|ui| {
+                                    ui.radio_value(&mut group.original, i, "Original");
+                                    if is_original {
+                                        ui.label(
+                                            egui::RichText::new("keep")
+                                                .color(egui::Color32::from_rgb(90, 200, 120))
+                                                .strong(),
+                                        );
+                                    } else if already_linked {
+                                        let mut unchecked = false;
+                                        ui.add_enabled(
+                                            false,
+                                            egui::Checkbox::new(
+                                                &mut unchecked,
+                                                "already linked",
+                                            ),
+                                        );
+                                    } else {
+                                        ui.checkbox(&mut group.selected[i], "replace");
+                                    }
+                                    ui.label(&rel_path);
+                                    ui.label(
+                                        egui::RichText::new(format!(
+                                            "· {} · modified {}",
+                                            kind_label,
+                                            format_modified(modified)
+                                        ))
+                                        .color(egui::Color32::from_rgb(160, 160, 160)),
+                                    );
+                                });
+                            }
+                            if group.original != previous_original {
+                                group.refresh_after_original_change();
+                            }
+                        });
+                        ui.add_space(6.0);
+                    }
+                });
+            ui.add_space(6.0);
+
+            let (selected_count, selected_space) = self.dedupe_selected_totals();
+            ui.horizontal(|ui| {
+                if ui
+                    .add_enabled(
+                        selected_count > 0 && !self.dedupe_scanning,
+                        egui::Button::new(format!(
+                            "Apply to {} selected cop{} (save {})",
+                            selected_count,
+                            if selected_count == 1 { "y" } else { "ies" },
+                            human_size(selected_space)
+                        )),
+                    )
+                    .clicked()
+                {
+                    self.dedupe_confirm_apply = true;
+                }
+                if selected_count == 0 {
+                    ui.label("Tick at least one copy to apply.");
+                }
+            });
+            if self.dedupe_confirm_apply {
+                ui.add_space(6.0);
+                ui.label(
+                    egui::RichText::new(format!(
+                        "This will replace {} selected cop{} using each group's action. Originals are never touched, a log is written first, and removed copies go to the Recycle Bin.",
+                        selected_count,
+                        if selected_count == 1 { "y" } else { "ies" }
+                    ))
+                    .color(egui::Color32::from_rgb(240, 190, 80)),
+                );
+                ui.horizontal(|ui| {
+                    let confirm = egui::Button::new(
+                        egui::RichText::new("Yes, apply now")
+                            .color(egui::Color32::WHITE)
+                            .strong(),
+                    )
+                    .fill(egui::Color32::from_rgb(170, 40, 50));
+                    if ui.add(confirm).clicked() {
+                        self.apply_dedupe();
+                    }
+                    if ui.button("Cancel").clicked() {
+                        self.dedupe_confirm_apply = false;
+                    }
+                });
+            }
+        }
+
+        if let Some((message, is_error)) = &self.dedupe_status {
+            ui.add_space(8.0);
+            let color = if *is_error {
+                egui::Color32::from_rgb(240, 110, 120)
+            } else {
+                egui::Color32::from_rgb(90, 200, 120)
+            };
+            ui.label(egui::RichText::new(message).color(color));
+        }
+    }
+
     fn content(&mut self, ui: &mut egui::Ui) {
+        self.poll_dedupe_scan();
         ui.horizontal(|ui| {
-            ui.heading("♫ Muze Playlist Maker");
+            ui.heading("♫ Muze Deduper");
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.label(
                     egui::RichText::new(concat!("v", env!("CARGO_PKG_VERSION")))
@@ -372,6 +826,18 @@ impl App {
                 );
             });
         });
+        ui.horizontal(|ui| {
+            ui.selectable_value(&mut self.mode, Mode::FindDuplicates, "Find duplicates");
+            ui.selectable_value(&mut self.mode, Mode::PlaylistMaker, "Playlist Maker");
+        });
+        ui.add_space(8.0);
+        match self.mode {
+            Mode::FindDuplicates => self.dedupe_content(ui),
+            Mode::PlaylistMaker => self.playlist_content(ui),
+        }
+    }
+
+    fn playlist_content(&mut self, ui: &mut egui::Ui) {
         ui.label(
             "Turn a folder of copied songs into a tiny .m3u8 playlist that points to the real files in your music library. Nothing is copied, moved, or deleted.",
         );
@@ -700,13 +1166,13 @@ fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         centered: true,
         viewport: egui::ViewportBuilder::default()
-            .with_title(concat!("Muze Playlist Maker v", env!("CARGO_PKG_VERSION")))
+            .with_title(concat!("Muze Deduper v", env!("CARGO_PKG_VERSION")))
             .with_inner_size([980.0, 840.0])
             .with_min_inner_size([760.0, 600.0]),
         ..Default::default()
     };
     eframe::run_native(
-        "Muze Playlist Maker",
+        "Muze Deduper",
         options,
         Box::new(|_creation_context| Ok(Box::new(App::new()))),
     )
