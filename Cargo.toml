@@ -1,6 +1,6 @@
 [package]
 name = "muze-playlist-maker"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 license = "MIT"
 description = "Turn a folder of copied songs into a tiny .m3u8 playlist that points to the real files in your music library — no duplicate songs."

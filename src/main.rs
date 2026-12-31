@@ -578,19 +578,21 @@ impl App {
         ui.label(
             "This is the exact file that will be created. Put it at the top of your source folder (for example D:\\Muze), and copy that same file to the Muze folder on your phone.",
         );
-        let mut preview = if self.matched_count() > 0 {
+        let preview = if self.matched_count() > 0 {
             generate_m3u(&self.rows)
         } else {
-            String::new()
+            "Your playlist will appear here…".to_owned()
         };
-        ui.add(
-            egui::TextEdit::multiline(&mut preview)
-                .code_editor()
-                .desired_rows(8)
-                .desired_width(ui.available_width())
-                .interactive(false)
-                .hint_text("Your playlist will appear here…"),
-        );
+        egui::ScrollArea::vertical()
+            .id_salt("playlist_preview")
+            .max_height(170.0)
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                ui.add(
+                    egui::Label::new(egui::RichText::new(preview).monospace())
+                        .selectable(true),
+                );
+            });
     }
 }
 
