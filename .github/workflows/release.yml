@@ -1,14 +1,24 @@
 name: Release
 
-# Push a version tag (for example v0.1.0) to build the Windows executable
-# and publish it as a GitHub Release that anyone can download.
+# Fully automatic releases, like Passfires:
+# pushing a version bump in Cargo.toml to main builds the Windows
+# executable and publishes it as a GitHub Release (tag v<version>).
+# If that version was already released, the run skips itself.
+# Manual runs (Actions -> Release -> Run workflow) work too.
 on:
   push:
-    tags:
-      - "v*"
+    branches: [main]
+    paths:
+      - "Cargo.toml"
+      - ".github/workflows/release.yml"
+  workflow_dispatch:
 
 permissions:
   contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 jobs:
   release:
@@ -18,22 +28,55 @@ jobs:
       - name: Check out the code
         uses: actions/checkout@v4
 
+      - name: Read version from Cargo.toml
+        id: version
+        shell: bash
+        run: |
+          version="$(grep -m1 '^version' Cargo.toml | cut -d '"' -f2)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Releasing version $version"
+
+      - name: Check if this version is already released
+        id: check
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "v$VERSION already released, skipping."
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Install Rust (stable)
+        if: steps.check.outputs.exists == 'false'
         uses: dtolnay/rust-toolchain@stable
 
       - name: Run tests
+        if: steps.check.outputs.exists == 'false'
         run: cargo test
 
       - name: Build release executable
+        if: steps.check.outputs.exists == 'false'
         run: cargo build --release
 
       - name: Name the executable for download
+        if: steps.check.outputs.exists == 'false'
         shell: pwsh
         run: Copy-Item target/release/muze-playlist-maker.exe Muze-Playlist-Maker.exe
 
       - name: Publish GitHub Release
+        if: steps.check.outputs.exists == 'false'
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: v${{ steps.version.outputs.version }}
+          name: Muze Playlist Maker v${{ steps.version.outputs.version }}
+          body: |
+            Download `Muze-Playlist-Maker.exe` below and run it.
+
+            Windows may show a SmartScreen warning because the app is unsigned: click "More info", then "Run anyway".
           files: Muze-Playlist-Maker.exe
           generate_release_notes: true
           fail_on_unmatched_files: true
