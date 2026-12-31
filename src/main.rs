@@ -388,7 +388,7 @@ impl App {
             };
             let response = ui.add(
                 egui::TextEdit::singleline(path)
-                    .desired_width(520.0)
+                    .desired_width((ui.available_width() - 220.0).max(260.0))
                     .hint_text(hint),
             );
             if response.changed() {
@@ -587,12 +587,13 @@ impl App {
         );
         ui.add_space(8.0);
         ui.group(|ui| {
+            ui.set_min_width(ui.available_width());
             ui.label(egui::RichText::new("Folder to scan").strong());
             ui.horizontal(|ui| {
                 ui.label(egui::RichText::new("Folder:").strong());
                 let response = ui.add(
                     egui::TextEdit::singleline(&mut self.dedupe_root)
-                        .desired_width(520.0)
+                        .desired_width((ui.available_width() - 280.0).max(260.0))
                         .hint_text(r"D:\Muze"),
                 );
                 if response.changed() {
@@ -664,11 +665,12 @@ impl App {
 
             egui::ScrollArea::vertical()
                 .id_salt("dedupe_groups")
-                .max_height(420.0)
+                .max_height((ui.available_height() - 110.0).max(220.0))
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
                     for (group_index, group) in self.dedupe_groups.iter_mut().enumerate() {
                         ui.group(|ui| {
+                            ui.set_min_width(ui.available_width());
                             ui.horizontal_wrapped(|ui| {
                                 ui.label(
                                     egui::RichText::new(format!(
@@ -844,6 +846,7 @@ impl App {
         ui.add_space(8.0);
 
         ui.group(|ui| {
+            ui.set_min_width(ui.available_width());
             ui.label(egui::RichText::new("1. Source folder (real files)").strong());
             ui.label("Your main library — the folder that contains Metal, Rock, Rap…");
             self.folder_row(ui, true);
@@ -912,7 +915,7 @@ impl App {
         if !self.rows.is_empty() {
             let mut action: Option<RowAction> = None;
             egui::ScrollArea::vertical()
-                .max_height(300.0)
+                .max_height((ui.available_height() * 0.45).max(180.0))
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
                     egui::Grid::new("song_table")
@@ -1049,7 +1052,7 @@ impl App {
             ui.label("Icon image (optional):");
             ui.add(
                 egui::TextEdit::singleline(&mut self.icon_image_path)
-                    .desired_width(300.0)
+                    .desired_width((ui.available_width() - 620.0).clamp(220.0, 700.0))
                     .hint_text("Leave empty for an auto-generated icon"),
             );
             if ui.button("Browse…").clicked() {
@@ -1138,7 +1141,7 @@ impl App {
             .show(ui, |ui| {
                 egui::ScrollArea::vertical()
                     .id_salt("playlist_preview")
-                    .max_height(170.0)
+                    .max_height((ui.available_height() - 24.0).max(120.0))
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
                         ui.add(
