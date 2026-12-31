@@ -62,6 +62,7 @@ struct App {
     dedupe_receiver: Option<mpsc::Receiver<ScanMsg>>,
     dedupe_status: Option<(String, bool)>,
     dedupe_confirm_apply: bool,
+    dedupe_bulk_action: DupAction,
     // Playlist maker state.
     source_path: String,
     playlist_path: String,
@@ -98,6 +99,7 @@ impl App {
             dedupe_receiver: None,
             dedupe_status: None,
             dedupe_confirm_apply: false,
+            dedupe_bulk_action: DupAction::HardLink,
             source_path: String::new(),
             playlist_path: String::new(),
             playlist_name: String::new(),
@@ -661,11 +663,32 @@ impl App {
                     self.dedupe_confirm_apply = false;
                 }
             });
+            ui.horizontal_wrapped(|ui| {
+                ui.label(egui::RichText::new("Action for all groups:").strong());
+                egui::ComboBox::from_id_salt("dup_action_all")
+                    .selected_text(self.dedupe_bulk_action.label())
+                    .show_ui(ui, |ui| {
+                        for action in DupAction::ALL {
+                            ui.selectable_value(
+                                &mut self.dedupe_bulk_action,
+                                action,
+                                action.label(),
+                            );
+                        }
+                    });
+                if ui.button("Set for all groups").clicked() {
+                    for group in &mut self.dedupe_groups {
+                        group.action = self.dedupe_bulk_action;
+                    }
+                    self.dedupe_confirm_apply = false;
+                }
+                ui.label("You can still change any single group afterwards.");
+            });
             ui.add_space(4.0);
 
             egui::ScrollArea::vertical()
                 .id_salt("dedupe_groups")
-                .max_height((ui.available_height() - 110.0).max(220.0))
+                .max_height((ui.available_height() - 140.0).max(220.0))
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
                     for (group_index, group) in self.dedupe_groups.iter_mut().enumerate() {
