@@ -1,0 +1,39 @@
+name: Release
+
+# Push a version tag (for example v0.1.0) to build the Windows executable
+# and publish it as a GitHub Release that anyone can download.
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build and publish release (Windows)
+    runs-on: windows-latest
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v4
+
+      - name: Install Rust (stable)
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Run tests
+        run: cargo test
+
+      - name: Build release executable
+        run: cargo build --release
+
+      - name: Name the executable for download
+        shell: pwsh
+        run: Copy-Item target/release/muze-playlist-maker.exe Muze-Playlist-Maker.exe
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: Muze-Playlist-Maker.exe
+          generate_release_notes: true
+          fail_on_unmatched_files: true
