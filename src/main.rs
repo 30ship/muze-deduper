@@ -12,9 +12,8 @@ use std::path::{Path, PathBuf};
 
 use eframe::egui;
 use muze_playlist_maker::{
-    build_rows, config_file_path, create_playlist_shortcut, generate_m3u, load_saved_folders,
-    playlist_file_name,
-    save_saved_folders, write_playlist, MatchStatus, PlaylistRow, SavedFolders,
+    build_rows, create_playlist_shortcut, generate_m3u, playlist_file_name, write_playlist,
+    MatchStatus, PlaylistRow,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -55,12 +54,11 @@ struct App {
 
 impl App {
     fn new() -> Self {
-        let saved = config_file_path()
-            .map(|path| load_saved_folders(&path))
-            .unwrap_or_default();
-        let mut app = Self {
-            source_path: saved.source,
-            playlist_path: saved.playlist,
+        // Fresh start every launch: empty folders, no remembered state,
+        // no automatic scan. The user picks both folders each time.
+        Self {
+            source_path: String::new(),
+            playlist_path: String::new(),
             playlist_name: String::new(),
             name_edited: false,
             rows: Vec::new(),
@@ -72,30 +70,11 @@ impl App {
             confirm_overwrite: false,
             create_shortcut: true,
             icon_image_path: String::new(),
-        };
-        // If both folders are remembered and still exist, scan right away.
-        if Path::new(app.source_path.trim()).is_dir()
-            && Path::new(app.playlist_path.trim()).is_dir()
-        {
-            app.rescan();
         }
-        app
     }
 
     fn set_status(&mut self, message: String, is_error: bool) {
         self.status = Some((message, is_error));
-    }
-
-    fn remember_folders(&self) {
-        if let Some(path) = config_file_path() {
-            let _ = save_saved_folders(
-                &path,
-                &SavedFolders {
-                    source: self.source_path.trim().to_string(),
-                    playlist: self.playlist_path.trim().to_string(),
-                },
-            );
-        }
     }
 
     fn matched_count(&self) -> usize {
@@ -150,7 +129,6 @@ impl App {
                     }
                 }
                 self.apply_sort();
-                self.remember_folders();
                 if self.rows.is_empty() {
                     self.set_status(
                         "No audio files were found in the playlist folder.".to_string(),
@@ -195,7 +173,6 @@ impl App {
                 self.playlist_path = folder;
                 self.name_edited = false;
             }
-            self.remember_folders();
             if !self.source_path.trim().is_empty() && !self.playlist_path.trim().is_empty() {
                 self.rescan();
             }
@@ -386,7 +363,15 @@ impl App {
     }
 
     fn content(&mut self, ui: &mut egui::Ui) {
-        ui.heading("♫ Muze Playlist Maker");
+        ui.horizontal(|ui| {
+            ui.heading("♫ Muze Playlist Maker");
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.label(
+                    egui::RichText::new(concat!("v", env!("CARGO_PKG_VERSION")))
+                        .color(egui::Color32::from_rgb(160, 160, 160)),
+                );
+            });
+        });
         ui.label(
             "Turn a folder of copied songs into a tiny .m3u8 playlist that points to the real files in your music library. Nothing is copied, moved, or deleted.",
         );
@@ -647,6 +632,29 @@ impl App {
             ui.label(egui::RichText::new(message).color(color));
         }
 
+        if self.confirm_overwrite {
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                let replace = egui::Button::new(
+                    egui::RichText::new("Replace existing .m3u8")
+                        .color(egui::Color32::WHITE)
+                        .strong(),
+                )
+                .fill(egui::Color32::from_rgb(170, 40, 50));
+                if ui.add(replace).clicked() {
+                    self.create_in_source();
+                }
+                if ui.button("Keep existing file").clicked() {
+                    self.confirm_overwrite = false;
+                    self.set_status(
+                        "Kept the existing playlist file. Change the playlist name to create a different one."
+                            .to_string(),
+                        false,
+                    );
+                }
+            });
+        }
+
         ui.add_space(10.0);
         ui.label(egui::RichText::new("Playlist preview").strong());
         ui.label(
@@ -657,15 +665,25 @@ impl App {
         } else {
             "Your playlist will appear here…".to_owned()
         };
-        egui::ScrollArea::vertical()
-            .id_salt("playlist_preview")
-            .max_height(170.0)
-            .auto_shrink([false, false])
+        egui::Frame::new()
+            .fill(egui::Color32::BLACK)
+            .inner_margin(egui::Margin::same(8))
+            .corner_radius(4.0)
             .show(ui, |ui| {
-                ui.add(
-                    egui::Label::new(egui::RichText::new(preview).monospace())
-                        .selectable(true),
-                );
+                egui::ScrollArea::vertical()
+                    .id_salt("playlist_preview")
+                    .max_height(170.0)
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        ui.add(
+                            egui::Label::new(
+                                egui::RichText::new(preview)
+                                    .monospace()
+                                    .color(egui::Color32::from_rgb(230, 230, 230)),
+                            )
+                            .selectable(true),
+                        );
+                    });
             });
     }
 }
@@ -680,8 +698,9 @@ impl eframe::App for App {
 
 fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
+        centered: true,
         viewport: egui::ViewportBuilder::default()
-            .with_title("Muze Playlist Maker")
+            .with_title(concat!("Muze Playlist Maker v", env!("CARGO_PKG_VERSION")))
             .with_inner_size([980.0, 840.0])
             .with_min_inner_size([760.0, 600.0]),
         ..Default::default()
