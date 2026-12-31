@@ -65,18 +65,18 @@ jobs:
       - name: Name the executable for download
         if: steps.check.outputs.exists == 'false'
         shell: pwsh
-        run: Copy-Item target/release/muze-playlist-maker.exe Muze-Playlist-Maker.exe
+        run: Copy-Item target/release/muze-deduper.exe muze-deduper.exe
 
       - name: Publish GitHub Release
         if: steps.check.outputs.exists == 'false'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.version.outputs.version }}
-          name: Muze Playlist Maker v${{ steps.version.outputs.version }}
+          name: Muze Deduper v${{ steps.version.outputs.version }}
           body: |
-            Download `Muze-Playlist-Maker.exe` below and run it.
+            Download `muze-deduper.exe` below and run it.
 
             Windows may show a SmartScreen warning because the app is unsigned: click "More info", then "Run anyway".
-          files: Muze-Playlist-Maker.exe
+          files: muze-deduper.exe
           generate_release_notes: true
           fail_on_unmatched_files: true
