@@ -24,8 +24,7 @@ It's a single file — no installer. Just double-click it.
 > you can also build it yourself (see below).
 
 The app starts fresh every launch — empty fields, nothing remembered,
-nothing scanned automatically — and opens centered on your desktop, with
-its version number at the top right.
+nothing scanned automatically.
 
 ## Find duplicates
 
