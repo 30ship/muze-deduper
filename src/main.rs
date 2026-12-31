@@ -21,7 +21,7 @@ use std::sync::mpsc;
 
 use eframe::egui;
 use muze_deduper::{
-    apply_duplicates, build_rows, create_playlist_shortcut, find_duplicates, format_modified,
+    apply_duplicates, apply_source_folder, build_rows, create_playlist_shortcut, find_duplicates, format_modified,
     generate_m3u, human_size, playlist_file_name, recycle_path, write_playlist, ApplyItem,
     DupAction, DupGroup, MatchStatus, MediaKind, PlaylistRow,
 };
@@ -63,6 +63,7 @@ struct App {
     dedupe_status: Option<(String, bool)>,
     dedupe_confirm_apply: bool,
     dedupe_bulk_action: DupAction,
+    dedupe_source: String,
     // Playlist maker state.
     source_path: String,
     playlist_path: String,
@@ -100,6 +101,7 @@ impl App {
             dedupe_status: None,
             dedupe_confirm_apply: false,
             dedupe_bulk_action: DupAction::HardLink,
+            dedupe_source: String::new(),
             source_path: String::new(),
             playlist_path: String::new(),
             playlist_name: String::new(),
@@ -623,6 +625,27 @@ impl App {
                     self.start_dedupe_scan(&ctx);
                 }
             });
+            ui.horizontal(|ui| {
+                ui.label(egui::RichText::new("Source folder (optional):").strong());
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.dedupe_source)
+                        .desired_width((ui.available_width() - 340.0).max(240.0))
+                        .hint_text(r"Keep originals here, e.g. D:\Muze\Solo"),
+                );
+                if ui.button("Browse…").clicked() {
+                    let mut dialog = rfd::FileDialog::new()
+                        .set_title("Choose source folder (originals are kept here)");
+                    if Path::new(self.dedupe_source.trim()).is_dir() {
+                        dialog = dialog.set_directory(self.dedupe_source.trim());
+                    } else if Path::new(self.dedupe_root.trim()).is_dir() {
+                        dialog = dialog.set_directory(self.dedupe_root.trim());
+                    }
+                    if let Some(folder) = dialog.pick_folder() {
+                        self.dedupe_source = folder.to_string_lossy().into_owned();
+                    }
+                }
+            });
+            ui.label("Optional: after scanning, use the button below the results to keep the copy inside the source folder as the original and select every copy outside it. Nothing inside the source folder is ever changed.");
             if self.dedupe_scanning {
                 ui.horizontal(|ui| {
                     ui.spinner();
@@ -683,6 +706,42 @@ impl App {
                     self.dedupe_confirm_apply = false;
                 }
                 ui.label("You can still change any single group afterwards.");
+                if ui
+                    .add_enabled(
+                        !self.dedupe_source.trim().is_empty(),
+                        egui::Button::new("Use source folder as original"),
+                    )
+                    .on_hover_text("Keep the copy inside the source folder, select copies outside it")
+                    .clicked()
+                {
+                    let source = Path::new(self.dedupe_source.trim());
+                    match source.canonicalize() {
+                        Ok(canonical) if canonical.is_dir() => {
+                            let stats =
+                                apply_source_folder(&mut self.dedupe_groups, &canonical);
+                            self.dedupe_confirm_apply = false;
+                            self.dedupe_set_status(
+                                format!(
+                                    "Source folder applied: {} group(s) keep their source copy, {} group(s) have no copy in the source folder and were left unselected, {} extra cop{} inside the source folder left untouched.",
+                                    stats.matched_groups,
+                                    stats.no_source_groups,
+                                    stats.extra_source_copies,
+                                    if stats.extra_source_copies == 1 { "y" } else { "ies" }
+                                ),
+                                false,
+                            );
+                        }
+                        _ => {
+                            self.dedupe_set_status(
+                                format!(
+                                    "Source folder not found: {}\nChoose a folder inside the scanned folder, for example D:\\Muze\\Solo.",
+                                    source.display()
+                                ),
+                                true,
+                            );
+                        }
+                    }
+                }
             });
             ui.add_space(4.0);
 
@@ -760,7 +819,7 @@ impl App {
                                             ),
                                         );
                                     } else {
-                                        ui.checkbox(&mut group.selected[i], "replace");
+                                        ui.checkbox(&mut group.selected[i], group.action.checkbox_label());
                                     }
                                     ui.label(&rel_path);
                                     ui.label(

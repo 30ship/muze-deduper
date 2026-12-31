@@ -677,6 +677,15 @@ pub enum DupAction {
 }
 
 impl DupAction {
+    /// Checkbox wording for a selected copy, matching what will happen.
+    pub fn checkbox_label(self) -> &'static str {
+        match self {
+            DupAction::HardLink | DupAction::SoftLink => "replace with link",
+            DupAction::Playlist => "add to playlist",
+            DupAction::Delete => "delete",
+        }
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             DupAction::HardLink => "Hard link",
@@ -735,6 +744,59 @@ impl DupGroup {
             self.selected[i] = i != self.original && !self.already_linked[i];
         }
     }
+}
+
+/// Result of pointing duplicate groups at a chosen source folder.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct SourceFolderStats {
+    /// Groups that had a copy inside the source folder.
+    pub matched_groups: usize,
+    /// Groups with no copy in the source folder (left unselected).
+    pub no_source_groups: usize,
+    /// Extra copies inside the source folder beyond the kept original
+    /// (left unselected; the source folder is never modified).
+    pub extra_source_copies: usize,
+}
+
+/// Make the copy inside `source` the original for every group that has
+/// one, selecting all copies outside the source folder. Groups without
+/// a source copy are unselected entirely, and copies inside the source
+/// folder are never selected. `source` should be canonicalized by the
+/// caller; copy paths are compared as-is and via canonicalization.
+pub fn apply_source_folder(groups: &mut [DupGroup], source: &Path) -> SourceFolderStats {
+    let mut stats = SourceFolderStats::default();
+    for group in groups.iter_mut() {
+        let in_source: Vec<bool> = group
+            .copies
+            .iter()
+            .map(|copy| {
+                copy.path.starts_with(source)
+                    || copy
+                        .path
+                        .canonicalize()
+                        .map(|c| c.starts_with(source))
+                        .unwrap_or(false)
+            })
+            .collect();
+        let source_count = in_source.iter().filter(|b| **b).count();
+        if source_count == 0 {
+            stats.no_source_groups += 1;
+            for selected in &mut group.selected {
+                *selected = false;
+            }
+            continue;
+        }
+        stats.matched_groups += 1;
+        stats.extra_source_copies += source_count - 1;
+        // Copies are sorted oldest first, so the first source copy is
+        // the oldest one in the source folder.
+        group.original = in_source.iter().position(|b| *b).unwrap();
+        group.refresh_after_original_change();
+        for (i, selected) in group.selected.iter_mut().enumerate() {
+            *selected = !in_source[i] && !group.already_linked[i];
+        }
+    }
+    stats
 }
 
 /// Human-readable byte size, e.g. `23.2 GB`.
@@ -1739,5 +1801,57 @@ mod tests {
             load_saved_folders(&dir.path().join("nope.txt")),
             SavedFolders::default()
         );
+    }
+
+    #[test]
+    fn source_folder_picks_original_and_selects_outside_copies() {
+        let tmp = TempDir::new("source-folder");
+        let dir = tmp.path().to_path_buf();
+        let source = dir.join("Solo");
+        let other = dir.join("ZEW");
+        let third = dir.join("Metal");
+        for d in [&source, &other, &third] {
+            fs::create_dir_all(d).unwrap();
+        }
+        let content = vec![7u8; 5000];
+        // Group 1: source + outside. Group 2: no source copy.
+        // Group 3: two source copies + outside.
+        for path in [
+            source.join("a.flac"),
+            other.join("a.flac"),
+            other.join("b.flac"),
+            third.join("b.flac"),
+            source.join("c.flac"),
+            source.join("c-copy.flac"),
+            other.join("c.flac"),
+        ] {
+            fs::write(&path, &content).unwrap();
+        }
+        // Different sizes per group so they do not merge.
+        fs::write(other.join("b.flac"), vec![8u8; 6000]).unwrap();
+        fs::write(third.join("b.flac"), vec![8u8; 6000]).unwrap();
+        fs::write(source.join("c.flac"), vec![9u8; 7000]).unwrap();
+        fs::write(source.join("c-copy.flac"), vec![9u8; 7000]).unwrap();
+        fs::write(other.join("c.flac"), vec![9u8; 7000]).unwrap();
+
+        let mut groups = find_duplicates(&dir, &|_| {}).unwrap();
+        assert_eq!(groups.len(), 3);
+        let stats = apply_source_folder(&mut groups, &source.canonicalize().unwrap());
+        assert_eq!(stats.matched_groups, 2);
+        assert_eq!(stats.no_source_groups, 1);
+        assert_eq!(stats.extra_source_copies, 1);
+        for group in &groups {
+            for (i, copy) in group.copies.iter().enumerate() {
+                if copy.path.starts_with(&source) {
+                    assert!(!group.selected[i], "source copy selected: {:?}", copy.path);
+                }
+            }
+            let has_source = group.copies.iter().any(|c| c.path.starts_with(&source));
+            if has_source {
+                assert!(group.copies[group.original].path.starts_with(&source));
+            } else {
+                assert!(group.selected.iter().all(|s| !s));
+            }
+        }
     }
 }

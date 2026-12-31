@@ -43,7 +43,12 @@ nothing scanned automatically.
    a different radio button in any group to change it), every other copy
    has a checkbox, and there are **Select all / Select none** buttons.
    Copies that are already hard links to the original are marked
-   "already linked" and cannot be selected.
+   "already linked" and cannot be selected. You can also set an
+   **action for all groups** at once, and if you filled in the optional
+   **source folder**, the **Use source folder as original** button keeps
+   the copy inside that folder as the original and selects every copy
+   outside it — groups with no source copy are left unselected, and
+   nothing inside the source folder is ever changed.
 5. Pick an action per group:
    - **Hard link** (suggested on the same drive) — the copy is replaced by
      a link that looks and acts exactly like the real file and takes zero

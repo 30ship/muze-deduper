@@ -1,6 +1,6 @@
 [package]
 name = "muze-deduper"
-version = "0.2.2"
+version = "0.2.3-beta.1"
 edition = "2021"
 license = "MIT"
 description = "Find exact duplicate media files and replace copies with hard links, soft links, or .m3u8 playlists — plus a playlist maker. No duplicate songs, videos, or images."
