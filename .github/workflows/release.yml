@@ -65,7 +65,7 @@ jobs:
       - name: Name the executable for download
         if: steps.check.outputs.exists == 'false'
         shell: pwsh
-        run: Copy-Item target/release/muze-deduper.exe muze-deduper.exe
+        run: Copy-Item target/release/muze-deduper.exe "Muze-Deduper-v${{ steps.version.outputs.version }}.exe"
 
       - name: Publish GitHub Release
         if: steps.check.outputs.exists == 'false'
@@ -74,9 +74,9 @@ jobs:
           tag_name: v${{ steps.version.outputs.version }}
           name: Muze Deduper v${{ steps.version.outputs.version }}
           body: |
-            Download `muze-deduper.exe` below and run it.
+            Download `Muze-Deduper-v${{ steps.version.outputs.version }}.exe` below and run it.
 
             Windows may show a SmartScreen warning because the app is unsigned: click "More info", then "Run anyway".
-          files: muze-deduper.exe
+          files: Muze-Deduper-v${{ steps.version.outputs.version }}.exe
           generate_release_notes: true
           fail_on_unmatched_files: true
