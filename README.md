@@ -31,8 +31,7 @@ Metal/Korn - Coming Undone.mp3
 The playlist file is only a few hundred bytes. The songs stay exactly where
 they are — the app never copies, moves, or deletes any music.
 
-<!-- Screenshot coming soon. If you try the app and want to contribute one,
-     a screenshot of the main window would be very welcome in a pull request! -->
+![Muze Playlist Maker matching a playlist folder against a music library](docs/screenshot.svg)
 
 ## Download
 

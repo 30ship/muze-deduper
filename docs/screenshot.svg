@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="1140" viewBox="0 0 1280 1140" font-family="Segoe UI, Noto Sans, sans-serif">
+<rect width="1280" height="1140" fill="#1b1b1b"/>
+<rect width="1280" height="42" fill="#2a2a2a"/>
+<text x="18" y="28" font-size="17" fill="#dcdcdc" font-weight="normal">Muze Playlist Maker</text>
+<text x="1140" y="28" font-size="18" fill="#a0a0a0" font-weight="normal">—</text>
+<text x="1188" y="28" font-size="18" fill="#a0a0a0" font-weight="normal">□</text>
+<text x="1236" y="28" font-size="18" fill="#a0a0a0" font-weight="normal">×</text>
+<text x="18" y="84" font-size="26" fill="#dcdcdc" font-weight="bold">Muze Playlist Maker</text>
+<text x="18" y="112" font-size="16" fill="#a0a0a0" font-weight="normal">Turn a folder of copied songs into a tiny .m3u8 playlist that points to the real files in your music library. Nothing is copied, moved, or deleted.</text>
+<rect x="14" y="132" width="926" height="186" rx="8" fill="none" stroke="#5a5a5a"/>
+<text x="28" y="164" font-size="18" fill="#dcdcdc" font-weight="normal">1. Source folder (real files)</text>
+<text x="28" y="190" font-size="16" fill="#a0a0a0" font-weight="normal">Your main library — the folder that contains Rock, Pop, Folk…</text>
+<text x="28" y="228" font-size="17" fill="#dcdcdc" font-weight="normal">Source folder:</text>
+<rect x="168" y="202" width="632" height="36" rx="6" fill="#121212"/>
+<text x="178" y="227" font-size="17" fill="#dcdcdc" font-weight="normal">D:\Music</text>
+<rect x="812" y="202" width="104" height="34" rx="6" fill="#3e3e3e"/>
+<text text-anchor="middle" x="864.0" y="225" font-size="17" fill="#dcdcdc" font-weight="normal">Browse…</text>
+<text x="28" y="270" font-size="18" fill="#dcdcdc" font-weight="normal">2. Playlist folder (copies)</text>
+<text x="28" y="300" font-size="17" fill="#dcdcdc" font-weight="normal">Playlist folder:</text>
+<rect x="168" y="274" width="632" height="36" rx="6" fill="#121212" stroke="#96aac8"/>
+<text x="178" y="299" font-size="17" fill="#dcdcdc" font-weight="normal">D:\Music\Road Trip</text>
+<rect x="812" y="274" width="104" height="34" rx="6" fill="#3e3e3e"/>
+<text text-anchor="middle" x="864.0" y="297" font-size="17" fill="#dcdcdc" font-weight="normal">Browse…</text>
+<rect x="14" y="330" width="150" height="34" rx="6" fill="#3e3e3e"/>
+<text text-anchor="middle" x="89.0" y="353" font-size="17" fill="#dcdcdc" font-weight="normal">Scan and match</text>
+<text x="18" y="400" font-size="18" fill="#5ac878" font-weight="bold">24 of 25 songs matched</text>
+<text x="268" y="400" font-size="18" fill="#eb6e6e" font-weight="normal">· 1 not found in source</text>
+<text x="18" y="442" font-size="17" fill="#dcdcdc" font-weight="bold">#</text>
+<text x="70" y="442" font-size="17" fill="#dcdcdc" font-weight="bold">Song</text>
+<text x="760" y="442" font-size="17" fill="#dcdcdc" font-weight="bold">Real file in source</text>
+<text x="18" y="478" font-size="17" fill="#a0a0a0" font-weight="normal">1</text>
+<text x="70" y="478" font-size="17" fill="#dcdcdc" font-weight="normal">Aurora Fields - Midnight Highway.flac</text>
+<text x="760" y="478" font-size="17" fill="#a0a0a0" font-weight="normal">Rock/Aurora Fields - Midnight Highway.flac</text>
+<text x="18" y="512" font-size="17" fill="#a0a0a0" font-weight="normal">2</text>
+<text x="70" y="512" font-size="17" fill="#dcdcdc" font-weight="normal">Cassette Hearts - Summer Static.mp3</text>
+<text x="760" y="512" font-size="17" fill="#a0a0a0" font-weight="normal">Pop/Cassette Hearts - Summer Static.mp3</text>
+<text x="18" y="546" font-size="17" fill="#a0a0a0" font-weight="normal">3</text>
+<text x="70" y="546" font-size="17" fill="#dcdcdc" font-weight="normal">Golden Hour Club - Sunset Boulevard.flac</text>
+<text x="760" y="546" font-size="17" fill="#a0a0a0" font-weight="normal">Chill/Golden Hour Club - Sunset Boulevard.flac</text>
+<text x="18" y="580" font-size="17" fill="#a0a0a0" font-weight="normal">4</text>
+<text x="70" y="580" font-size="17" fill="#dcdcdc" font-weight="normal">Iron Meadow - Thunder Road Ahead.flac</text>
+<text x="760" y="580" font-size="17" fill="#a0a0a0" font-weight="normal">Rock/Iron Meadow - Thunder Road Ahead.flac</text>
+<text x="18" y="614" font-size="17" fill="#a0a0a0" font-weight="normal">5</text>
+<text x="70" y="614" font-size="17" fill="#dcdcdc" font-weight="normal">Luna Waves - Ocean Drive.flac</text>
+<text x="760" y="614" font-size="17" fill="#a0a0a0" font-weight="normal">Chill/Luna Waves - Ocean Drive.flac</text>
+<text x="18" y="648" font-size="17" fill="#a0a0a0" font-weight="normal">6</text>
+<text x="70" y="648" font-size="17" fill="#dcdcdc" font-weight="normal">Neon Harbor - City Lights.flac</text>
+<text x="760" y="648" font-size="17" fill="#a0a0a0" font-weight="normal">Pop/Neon Harbor - City Lights.flac</text>
+<text x="18" y="682" font-size="17" fill="#a0a0a0" font-weight="normal">7</text>
+<text x="70" y="682" font-size="17" fill="#dcdcdc" font-weight="normal">Paper Rockets - Gravity.mp3</text>
+<text x="760" y="682" font-size="17" fill="#a0a0a0" font-weight="normal">Indie/Paper Rockets - Gravity.mp3</text>
+<text x="18" y="716" font-size="17" fill="#a0a0a0" font-weight="normal">8</text>
+<text x="70" y="716" font-size="17" fill="#dcdcdc" font-weight="normal">The Velvet Pines - Northern Sky.flac</text>
+<text x="760" y="716" font-size="17" fill="#a0a0a0" font-weight="normal">Folk/The Velvet Pines - Northern Sky.flac</text>
+<text x="18" y="750" font-size="17" fill="#a0a0a0" font-weight="normal">9</text>
+<text x="70" y="750" font-size="17" fill="#eb6e6e" font-weight="normal">Ghost Frequency - Lost Signal.flac</text>
+<text x="760" y="750" font-size="17" fill="#eb6e6e" font-weight="normal">Not found in source</text>
+<text x="18" y="816" font-size="17" fill="#dcdcdc" font-weight="normal">Playlist name:</text>
+<rect x="160" y="798" width="310" height="36" rx="6" fill="#121212"/>
+<text x="170" y="822" font-size="17" fill="#dcdcdc" font-weight="normal">Road Trip</text>
+<text x="492" y="816" font-size="17" fill="#dcdcdc" font-weight="normal">Order:</text>
+<rect x="556" y="798" width="144" height="36" rx="6" fill="#3e3e3e"/>
+<text x="570" y="822" font-size="17" fill="#dcdcdc" font-weight="normal">Name A-Z</text>
+<rect x="18" y="850" width="300" height="34" rx="6" fill="#3e3e3e"/>
+<text text-anchor="middle" x="168.0" y="873" font-size="17" fill="#dcdcdc" font-weight="normal">Create .m3u8 in source folder</text>
+<rect x="332" y="850" width="120" height="34" rx="6" fill="#3e3e3e"/>
+<text text-anchor="middle" x="392.0" y="873" font-size="17" fill="#dcdcdc" font-weight="normal">Save as…</text>
+<text x="18" y="920" font-size="17" fill="#5ac878" font-weight="normal">Found 25 song(s) in the playlist folder, 24 matched to real files in the source folder.</text>
+<text x="18" y="960" font-size="18" fill="#dcdcdc" font-weight="bold">Playlist preview</text>
+<text x="18" y="992" font-size="15" fill="#a0a0a0" font-weight="normal">This is the exact file that will be created. Put it at the top of your source folder, and copy that same file to the Music folder on your phone.</text>
+<rect x="14" y="1008" width="1252" height="150" rx="4" fill="#121212" stroke="#464646"/>
+<text x="26" y="1036" font-size="16" fill="#dcdcdc" font-weight="normal" font-family="Consolas, monospace">#EXTM3U</text>
+<text x="26" y="1060" font-size="16" fill="#dcdcdc" font-weight="normal" font-family="Consolas, monospace">#EXTINF:-1,Aurora Fields - Midnight Highway</text>
+<text x="26" y="1084" font-size="16" fill="#dcdcdc" font-weight="normal" font-family="Consolas, monospace">Rock/Aurora Fields - Midnight Highway.flac</text>
+<text x="26" y="1108" font-size="16" fill="#dcdcdc" font-weight="normal" font-family="Consolas, monospace">#EXTINF:-1,Cassette Hearts - Summer Static</text>
+<text x="26" y="1132" font-size="16" fill="#dcdcdc" font-weight="normal" font-family="Consolas, monospace">Pop/Cassette Hearts - Summer Static.mp3</text>
+<text x="26" y="1156" font-size="16" fill="#dcdcdc" font-weight="normal" font-family="Consolas, monospace">#EXTINF:-1,Golden Hour Club - Sunset Boulevard</text>
+<rect x="1246" y="1016" width="12" height="134" rx="6" fill="#2d2d2d"/>
+<rect x="1246" y="1016" width="12" height="62" rx="6" fill="#787878"/>
+</svg>
