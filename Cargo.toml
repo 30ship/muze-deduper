@@ -1,6 +1,6 @@
 [package]
 name = "muze-playlist-maker"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2021"
 license = "MIT"
 description = "Turn a folder of copied songs into a tiny .m3u8 playlist that points to the real files in your music library — no duplicate songs."
@@ -12,6 +12,14 @@ categories = ["multimedia::audio", "gui"]
 [dependencies]
 eframe = "0.38"
 rfd = "0.18"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_System_Com",
+    "Win32_UI_Shell",
+] }
 
 [profile.release]
 opt-level = 3

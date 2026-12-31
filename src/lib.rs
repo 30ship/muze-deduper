@@ -382,6 +382,223 @@ pub fn save_saved_folders(path: &Path, saved: &SavedFolders) -> io::Result<()> {
     )
 }
 
+// ---------------------------------------------------------------------------
+// Per-playlist shortcut icons (Windows).
+//
+// An `.m3u8` file cannot carry its own icon, but a Windows shortcut can.
+// So next to `ZEW.m3u8` we create a `ZEW.lnk` shortcut with a custom icon:
+// either converted from an image/icon the user picked, or auto-generated
+// (a vinyl record whose colors come from the playlist name). The `.ico`
+// files live in a `.muze-icons` folder beside the playlist; the playlist
+// file itself is untouched, so it still works unchanged on a phone.
+// ---------------------------------------------------------------------------
+
+fn name_hash(name: &str) -> u64 {
+    // FNV-1a: tiny, stable across runs and versions.
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in name.to_lowercase().bytes() {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    hash
+}
+
+/// Wrap a 256x256 RGBA image as a Windows `.ico` file (PNG-compressed entry).
+fn rgba_to_ico(image: &image::RgbaImage) -> io::Result<Vec<u8>> {
+    let mut png = Vec::new();
+    image
+        .write_to(
+            &mut std::io::Cursor::new(&mut png),
+            image::ImageFormat::Png,
+        )
+        .map_err(|e| io::Error::other(format!("could not encode icon: {e}")))?;
+    let mut ico = Vec::with_capacity(22 + png.len());
+    ico.extend_from_slice(&[0, 0, 1, 0, 1, 0]); // reserved, type=icon, count=1
+    ico.push(0); // width 256
+    ico.push(0); // height 256
+    ico.push(0); // palette colors
+    ico.push(0); // reserved
+    ico.extend_from_slice(&1u16.to_le_bytes()); // color planes
+    ico.extend_from_slice(&32u16.to_le_bytes()); // bits per pixel
+    ico.extend_from_slice(&(png.len() as u32).to_le_bytes());
+    ico.extend_from_slice(&22u32.to_le_bytes()); // offset of PNG data
+    ico.extend_from_slice(&png);
+    Ok(ico)
+}
+
+/// Convert image bytes (PNG/JPEG) into `.ico` bytes: center-crop to a
+/// square and resize to 256x256.
+pub fn image_bytes_to_ico(bytes: &[u8]) -> io::Result<Vec<u8>> {
+    let image = image::load_from_memory(bytes)
+        .map_err(|e| io::Error::other(format!("could not read that image: {e}")))?;
+    let (width, height) = (image.width(), image.height());
+    let side = width.min(height);
+    let cropped = image.crop_imm((width - side) / 2, (height - side) / 2, side, side);
+    let resized = cropped.resize_exact(256, 256, image::imageops::FilterType::Lanczos3);
+    rgba_to_ico(&resized.to_rgba8())
+}
+
+/// Auto-generated icon for a playlist name: a vinyl record on a gradient
+/// whose colors are picked from the name, so every playlist looks different
+/// but the same name always gets the same icon.
+pub fn auto_icon_ico(playlist_name: &str) -> io::Result<Vec<u8>> {
+    const PALETTES: [([u8; 3], [u8; 3]); 8] = [
+        ([128, 0, 32], [230, 90, 90]),     // burgundy -> coral
+        ([20, 40, 110], [70, 160, 230]),   // navy -> sky
+        ([10, 90, 70], [80, 210, 160]),    // teal -> mint
+        ([90, 30, 140], [200, 110, 240]),  // purple -> violet
+        ([170, 80, 0], [250, 180, 60]),    // burnt orange -> amber
+        ([150, 20, 90], [245, 120, 180]),  // magenta -> pink
+        ([30, 90, 20], [150, 220, 80]),    // forest -> lime
+        ([40, 40, 60], [150, 160, 200]),   // slate -> silver blue
+    ];
+    let hash = name_hash(playlist_name);
+    let (top, bottom) = PALETTES[(hash % PALETTES.len() as u64) as usize];
+    let size = 256i32;
+    let mut image = image::RgbaImage::new(size as u32, size as u32);
+    for y in 0..size {
+        for x in 0..size {
+            // Rounded-square background with a vertical gradient.
+            let radius = 48;
+            let dx = (radius - x).max(x - (size - 1 - radius)).max(0);
+            let dy = (radius - y).max(y - (size - 1 - radius)).max(0);
+            if dx * dx + dy * dy > radius * radius {
+                continue; // transparent corner
+            }
+            let t = y as f32 / (size - 1) as f32;
+            let mut pixel = [
+                (top[0] as f32 + (bottom[0] as f32 - top[0] as f32) * t) as u8,
+                (top[1] as f32 + (bottom[1] as f32 - top[1] as f32) * t) as u8,
+                (top[2] as f32 + (bottom[2] as f32 - top[2] as f32) * t) as u8,
+                255,
+            ];
+            // Vinyl record.
+            let (cx, cy) = (128, 112);
+            let dist = (((x - cx) * (x - cx) + (y - cy) * (y - cy)) as f32).sqrt();
+            if dist < 82.0 {
+                let groove = if (dist as i32 / 6) % 2 == 0 { 26 } else { 38 };
+                pixel = [groove, groove, groove + 6, 255];
+            }
+            if dist < 32.0 {
+                pixel = [bottom[0], bottom[1], bottom[2], 255];
+            }
+            if dist < 9.0 {
+                pixel = [245, 245, 245, 255];
+            }
+            // Equalizer bars along the bottom, heights seeded by the name.
+            if (200..238).contains(&y) {
+                let bar = ((x - 48) / 24) as u64;
+                if (48..208).contains(&x) && (x - 48) % 24 < 14 {
+                    let height = 12 + ((hash >> (bar * 6)) % 26) as i32;
+                    if y >= 238 - height {
+                        pixel = [255, 255, 255, 235];
+                    }
+                }
+            }
+            image.put_pixel(x as u32, y as u32, image::Rgba(pixel));
+        }
+    }
+    rgba_to_ico(&image)
+}
+
+/// Create `<playlist>.lnk` beside the playlist, with a custom icon.
+///
+/// `custom_image` may be a PNG/JPEG image (converted to `.ico`) or an
+/// existing `.ico` file (copied as-is). With `None`, an icon is
+/// auto-generated from the playlist name. Returns the shortcut path.
+pub fn create_playlist_shortcut(
+    playlist_path: &Path,
+    playlist_name: &str,
+    custom_image: Option<&Path>,
+) -> io::Result<PathBuf> {
+    let parent = playlist_path.parent().ok_or_else(|| {
+        io::Error::other("playlist path has no parent folder".to_string())
+    })?;
+    let safe_name = sanitize_playlist_name(playlist_name);
+    let icons_dir = parent.join(".muze-icons");
+    std::fs::create_dir_all(&icons_dir)?;
+    let icon_path = icons_dir.join(format!("{safe_name}.ico"));
+    let ico_bytes = match custom_image {
+        Some(path)
+            if path
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("ico")) =>
+        {
+            std::fs::read(path)?
+        }
+        Some(path) => image_bytes_to_ico(&std::fs::read(path)?)?,
+        None => auto_icon_ico(&safe_name)?,
+    };
+    std::fs::write(&icon_path, ico_bytes)?;
+
+    let shortcut_path = parent.join(format!("{safe_name}.lnk"));
+    write_shortcut(&shortcut_path, playlist_path, &icon_path, parent)?;
+    Ok(shortcut_path)
+}
+
+#[cfg(windows)]
+fn write_shortcut(
+    shortcut_path: &Path,
+    target_path: &Path,
+    icon_path: &Path,
+    working_dir: &Path,
+) -> io::Result<()> {
+    use windows::core::{Interface, PCWSTR};
+    use windows::Win32::System::Com::{
+        CoCreateInstance, CoInitializeEx, IPersistFile, CLSCTX_INPROC_SERVER,
+        COINIT_APARTMENTTHREADED,
+    };
+    use windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
+
+    fn wide(path: &Path) -> Vec<u16> {
+        use std::os::windows::ffi::OsStrExt;
+        path.as_os_str()
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect()
+    }
+    fn to_io(error: windows::core::Error) -> io::Error {
+        io::Error::other(format!("could not create shortcut: {error}"))
+    }
+
+    unsafe {
+        // May already be initialized by the GUI; that is fine.
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let link: IShellLinkW =
+            CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).map_err(to_io)?;
+        link.SetPath(PCWSTR(wide(target_path).as_ptr()))
+            .map_err(to_io)?;
+        link.SetWorkingDirectory(PCWSTR(wide(working_dir).as_ptr()))
+            .map_err(to_io)?;
+        link.SetIconLocation(PCWSTR(wide(icon_path).as_ptr()), 0)
+            .map_err(to_io)?;
+        link.SetDescription(PCWSTR(
+            "Playlist made with Muze Playlist Maker\0"
+                .encode_utf16()
+                .collect::<Vec<u16>>()
+                .as_ptr(),
+        ))
+        .map_err(to_io)?;
+        let persist: IPersistFile = link.cast().map_err(to_io)?;
+        persist
+            .Save(PCWSTR(wide(shortcut_path).as_ptr()), true)
+            .map_err(to_io)?;
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn write_shortcut(
+    _shortcut_path: &Path,
+    _target_path: &Path,
+    _icon_path: &Path,
+    _working_dir: &Path,
+) -> io::Result<()> {
+    Err(io::Error::other(
+        "playlist shortcuts with custom icons are a Windows feature".to_string(),
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -621,6 +838,32 @@ mod tests {
         let files = scan_audio_files(dir.path()).unwrap();
         assert_eq!(files.len(), 1);
         assert_eq!(files[0].rel_path, "Metal/Song.mp3");
+    }
+
+
+    #[test]
+    fn auto_icon_is_a_valid_ico_and_stable_per_name() {
+        let ico = auto_icon_ico("ZEW").unwrap();
+        assert_eq!(&ico[0..4], &[0, 0, 1, 0]);
+        assert_eq!(ico[4], 1);
+        assert_eq!(&ico[10..12], &1u16.to_le_bytes());
+        // Same name, same icon; different name, different icon.
+        assert_eq!(ico, auto_icon_ico("ZEW").unwrap());
+        assert_ne!(ico, auto_icon_ico("Night Drive").unwrap());
+    }
+
+    #[test]
+    fn user_image_converts_to_ico() {
+        let mut png = Vec::new();
+        image::RgbaImage::from_pixel(40, 20, image::Rgba([200, 30, 60, 255]))
+            .write_to(
+                &mut std::io::Cursor::new(&mut png),
+                image::ImageFormat::Png,
+            )
+            .unwrap();
+        let ico = image_bytes_to_ico(&png).unwrap();
+        assert_eq!(&ico[0..4], &[0, 0, 1, 0]);
+        assert!(image_bytes_to_ico(b"not an image").is_err());
     }
 
     #[test]

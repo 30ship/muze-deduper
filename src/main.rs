@@ -12,7 +12,8 @@ use std::path::{Path, PathBuf};
 
 use eframe::egui;
 use muze_playlist_maker::{
-    build_rows, config_file_path, generate_m3u, load_saved_folders, playlist_file_name,
+    build_rows, config_file_path, create_playlist_shortcut, generate_m3u, load_saved_folders,
+    playlist_file_name,
     save_saved_folders, write_playlist, MatchStatus, PlaylistRow, SavedFolders,
 };
 
@@ -46,6 +47,10 @@ struct App {
     status: Option<(String, bool)>,
     /// Two-step overwrite confirmation for "Create in source folder".
     confirm_overwrite: bool,
+    /// Also create a shortcut with a custom icon beside the playlist.
+    create_shortcut: bool,
+    /// Optional user-picked icon image (.png/.jpg/.ico); empty = auto icon.
+    icon_image_path: String,
 }
 
 impl App {
@@ -65,6 +70,8 @@ impl App {
             sort_mode: SortMode::NameAsc,
             status: None,
             confirm_overwrite: false,
+            create_shortcut: true,
+            icon_image_path: String::new(),
         };
         // If both folders are remembered and still exist, scan right away.
         if Path::new(app.source_path.trim()).is_dir()
@@ -217,6 +224,49 @@ impl App {
         message
     }
 
+    /// Create the icon shortcut beside a just-saved playlist, returning a
+    /// sentence to append to the status message. A shortcut failure never
+    /// undoes the playlist itself.
+    fn shortcut_note(&self, playlist_path: &Path) -> String {
+        if !self.create_shortcut {
+            return String::new();
+        }
+        let custom = self.icon_image_path.trim();
+        let custom = if custom.is_empty() {
+            None
+        } else {
+            Some(Path::new(custom))
+        };
+        match create_playlist_shortcut(playlist_path, &self.playlist_name, custom) {
+            Ok(shortcut) => format!(
+                "\nAlso created {} with its own icon — click that shortcut to play. Icons live in the .muze-icons folder; keep it.",
+                shortcut
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default()
+            ),
+            Err(err) => format!(
+                "\nThe playlist was created, but its icon shortcut was not: {err}"
+            ),
+        }
+    }
+
+    fn browse_icon_image(&mut self) {
+        let mut dialog = rfd::FileDialog::new()
+            .set_title("Choose an icon image for this playlist")
+            .add_filter("Image or icon", &["png", "jpg", "jpeg", "ico"]);
+        let current = self.icon_image_path.trim().to_string();
+        if let Some(parent) = Path::new(&current).parent() {
+            if parent.is_dir() {
+                dialog = dialog.set_directory(parent);
+            }
+        }
+        if let Some(file) = dialog.pick_file() {
+            self.icon_image_path = file.to_string_lossy().into_owned();
+            self.create_shortcut = true;
+        }
+    }
+
     fn create_in_source(&mut self) {
         let source = PathBuf::from(self.source_path.trim());
         if !source.is_dir() {
@@ -242,7 +292,8 @@ impl App {
         match write_playlist(&target, &self.rows) {
             Ok(()) => {
                 self.confirm_overwrite = false;
-                let message = self.success_message(&file_name, &source);
+                let mut message = self.success_message(&file_name, &source);
+                message.push_str(&self.shortcut_note(&target));
                 self.set_status(message, false);
             }
             Err(err) => {
@@ -284,17 +335,17 @@ impl App {
                         _ => false,
                     };
                     if in_source_top {
-                        let message = self.success_message(&saved_name, &source);
+                        let mut message = self.success_message(&saved_name, &source);
+                        message.push_str(&self.shortcut_note(&path));
                         self.set_status(message, false);
                     } else {
-                        self.set_status(
-                            format!(
-                                "Saved {saved_name} to {}.\nIts entries are relative to the source folder, so move the file into the top of {} before playing it.",
-                                parent.display(),
-                                source.display()
-                            ),
-                            false,
+                        let mut message = format!(
+                            "Saved {saved_name} to {}.\nIts entries are relative to the source folder, so move the file into the top of {} before playing it.",
+                            parent.display(),
+                            source.display()
                         );
+                        message.push_str(&self.shortcut_note(&path));
+                        self.set_status(message, false);
                     }
                 }
                 Err(err) => {
@@ -537,6 +588,29 @@ impl App {
                 self.apply_sort();
             }
         });
+        ui.add_space(6.0);
+
+        ui.horizontal(|ui| {
+            ui.checkbox(
+                &mut self.create_shortcut,
+                "Shortcut with custom icon beside the playlist",
+            );
+            ui.label("Icon image (optional):");
+            ui.add(
+                egui::TextEdit::singleline(&mut self.icon_image_path)
+                    .desired_width(300.0)
+                    .hint_text("Leave empty for an auto-generated icon"),
+            );
+            if ui.button("Browse…").clicked() {
+                self.browse_icon_image();
+            }
+            if !self.icon_image_path.trim().is_empty() && ui.button("Clear").clicked() {
+                self.icon_image_path.clear();
+            }
+        });
+        ui.label(
+            "Pick your own PNG, JPG, or .ico for this playlist's icon, or leave it empty and one is generated from the playlist name. The shortcut is for this PC; the .m3u8 itself is unchanged for your phone.",
+        );
         ui.add_space(6.0);
 
         let can_create = self.matched_count() > 0;

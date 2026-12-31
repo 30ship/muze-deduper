@@ -66,6 +66,24 @@ It's a single file — no installer. Just double-click it.
 6. Double-click the playlist to test it. Once it plays correctly, you can
    delete the old duplicate playlist folder and get your disk space back.
 
+### A custom icon for each playlist (Windows)
+
+An `.m3u8` file can't carry its own icon, but a Windows shortcut can. So
+when you create a playlist, the app also creates a shortcut beside it —
+for example `Night Drive.lnk` next to `Night Drive.m3u8` — with its own
+icon. Click the shortcut to play.
+
+- Pick your own **PNG, JPG, or `.ico`** in the "Icon image" box and the app
+  converts it into that playlist's icon.
+- Leave it empty and an icon is **auto-generated from the playlist name**
+  (a vinyl record whose colors differ per name).
+- The `.ico` files live in a `.muze-icons` folder beside your playlists;
+  keep that folder or the shortcuts lose their pictures (they still work).
+- Untick "Shortcut with custom icon" if you don't want shortcuts at all.
+
+This is PC decoration only: the `.m3u8` itself is unchanged, so it still
+works on your phone exactly as before.
+
 ## Using the playlist on Android
 
 The same `.m3u8` file works on your phone, because its entries are relative
